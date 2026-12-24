@@ -1,0 +1,37 @@
+seed: 42
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  external_dir: data/external
+  dataset_name: CBIS-DDSM   # e.g. CBIS-DDSM, MIAS, INbreast
+  image_size: [224, 224]
+  val_split: 0.15
+  test_split: 0.15
+  num_workers: 4
+
+preprocessing:
+  normalize: true
+  clahe: true               # contrast-limited adaptive histogram equalization
+  target_format: png        # convert DICOM to png/npy for training
+
+model:
+  architecture: resnet50    # resnet50, densenet121, efficientnet_b0, custom_cnn
+  pretrained: true
+  num_classes: 2            # benign vs malignant
+  dropout: 0.3
+
+training:
+  batch_size: 32
+  epochs: 50
+  learning_rate: 0.0001
+  optimizer: adam
+  loss: cross_entropy
+  early_stopping_patience: 7
+  device: cuda               # cuda or cpu
+
+output:
+  checkpoint_dir: models
+  logs_dir: outputs/logs
+  predictions_dir: outputs/predictions
+  reports_dir: outputs/reports
