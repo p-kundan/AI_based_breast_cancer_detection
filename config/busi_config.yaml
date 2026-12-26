@@ -1,0 +1,23 @@
+# BUSI-specific config for Phase 1 (breast ultrasound). Alongside, not
+# replacing, config.yaml (which holds Phase 2's mammography settings).
+
+seed: 42
+
+data:
+  dataset_id: aryashah2k/breast-ultrasound-images-dataset   # kagglehub fallback id
+  raw_dir: data/raw/busi
+  image_size: [224, 224]
+  split_ratios:
+    train: 0.70
+    val: 0.15
+    test: 0.15
+
+model:
+  backbone: resnet18        # used by Ticket 02 (classifier)
+
+training:
+  loss_weighting: inverse_class_frequency   # used by Ticket 02 (classifier)
+
+radiomics:
+  feature_classes: [shape, firstorder, glcm]   # used by Ticket 04 (radiomics extraction)
+  params_file: config/busi_radiomics_params.yaml

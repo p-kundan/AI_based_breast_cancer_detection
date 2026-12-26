@@ -1,0 +1,79 @@
+
+Standards
+
+Standards-only review of the uncommitted diff (ticket 01). Findings below; spec/requirements correctness is out of scope per instructions.
+
+Hard violations (documented standards)
+
+1. CLAUDE.md: "All paths and hyperparameters ... live in config/config.yaml. Scripts and training code should read from this file rather than hardcoding values." — violated for the BUSI-specific analogue (config/busi_config.yaml), which this same ticket created to hold exactly these values.
+
+- config/busi_config.yaml declares:
+split_ratios:
+  train: 0.70
+  val: 0.15
+  test: 0.15
+  but src/data/busi_adapter.py never reads this file. It hardcodes the identical values as a module constant:
+SPLIT_RATIOS = {"train": 0.70, "val": 0.15, "test": 0.15}
+  Verified by grep: no yaml.safe_load/busi_config reference anywhere under src/. The config section is write-only — nothing in the production code path consults it. test_busi_config.py only checks the YAML's internal self-consistency, never that busi_adapter.py/busi_paths.py actually load it.
+- Same pattern for the dataset id: YAML has dataset_id: aryashah2k/breast-ultrasound-images-dataset; busi_paths.py hardcodes BUSI_DATASET_ID = "aryashah2k/breast-ultrasound-images-dataset" instead of reading the config.
+- Same pattern for seed: YAML has seed: 42; load_busi_dataset(raw_dir, seed=42) hardcodes the same default rather than sourcing it from config.
+
+(Caller-supplied params like resize_image_and_mask's size or load_busi_dataset's raw_dir/seed arguments are fine — the issue is specifically that the defaults/constants baked into the module duplicate config values instead of deriving from them.)
+
+Baseline smells (judgement calls)
+
+- Duplicated Code — direct consequence of the above: the {"train": 0.70, "val": 0.15, "test": 0.15} literal and the dataset-id string each appear twice (YAML + Python) with nothing tying them together.
+- Speculative Generality (minor) — busi_config.yaml's radiomics.params_file: config/busi_radiomics_params.yaml points at a file that doesn't exist and isn't read by anything in this diff. The ticket sanctions loose "placeholders," so this is a step further than asked, not a hard violation.
+
+Domain vocabulary / ADRs
+
+No hard violations. Rejected synonyms ("patient group," "case-level split," etc.) don't appear anywhere. Minor judgement call: no docstring/comment anywhere names "Dataset Adapter," "Duplicate Cluster," or "Duplicate-Aware Split" explicitly — the glossary vocabulary is avoided-correctly but not used-affirmatively. ADR-0002 isn't implicated (out of scope for this diff).
+
+TDD process check
+
+Tests exercise public seams (load_busi_dataset, resolve_raw_data_dir, resize_image_and_mask) via real tmp_path fixtures and an injected downloader, not internals. No tautological assertions, no mock drift, no sign of horizontal slicing. Nothing to flag.
+
+Smells not found
+
+No Mysterious Name, Feature Envy, Repeated Switches, Shotgun Surgery, Divergent Change, Message Chains, Middle Man, or Refused Bequest.
+
+---
+
+Spec
+
+Spec reviewed: .scratch/busi-phase1-pipeline/issues/01-dataset-adapter-duplicate-aware-split.md (the intended match for 001-*.md, which has no literal match in this tracker's 01, 02, … numbering).
+
+(a) Missing / partial requirements
+
+1. Notebook-first delivery order skipped entirely. Ticket: "In the Phase 1 notebook, a BUSI Dataset Adapter that...". spec.md: "one end-to-end notebook first, validated against the real downloaded dataset; only after it runs clean does its logic get extracted into ... src/ packages." This diff writes straight to src/data/ with only synthetic-fixture tests; notebooks/ still has only .gitkeep, and the real BUSI dataset has never been downloaded or exercised.
+2. The "Adapter" isn't actually one integrated thing. The ticket describes resolving the dataset directory "and then" returning image/mask/label/split tuples. busi_adapter.py never imports busi_paths — there's no code path connecting "no local dataset" to the returned tuples; they're two disconnected, separately-tested modules.
+3. Config isn't actually consumed (same root cause as the Standards finding above) — split_ratios/seed are duplicated rather than read from busi_config.yaml.
+4. Resize isn't integrated into the Adapter's output. resize_image_and_mask passes its own unit test, but load_busi_dataset never calls it, and BusiSample doesn't even carry a loaded image array (only image_path). The checklist item on aligned transforms is true only of a disconnected utility, not of what the Adapter actually returns.
+5. Domain vocabulary — only the negative half holds. No "patient"/"case-level" language reintroduced (good), but also zero docstrings/comments anywhere using "Dataset Adapter," "Duplicate Cluster," or "Duplicate-Aware Split" — the functions have no docstrings at all.
+6. Minor: spec.md's testing decision calls for one unified synthetic fixture (multi-mask image + duplicate pair + all three classes together); the diff spreads these across separate per-scenario fixtures across different tests. Functionally equivalent coverage, different structure than asked.
+
+(b) Scope creep
+
+1. busi_config.yaml's radiomics.params_file: config/busi_radiomics_params.yaml pins a concrete filename for Ticket 04's not-yet-written params file, rather than a bare placeholder. Minor.
+2. Nothing else stands out — kagglehub in requirements.txt is squarely in scope.
+
+(c) Implemented but wrong
+
+1. Near-duplicate detection only catches exact-hash duplicates — the central issue. Ticket/ADR-0001 call for detection "via perceptual-hash/pixel similarity," citing documented near-duplicates (recompressed/cropped copies with inconsistent annotations). _cluster_by_hash buckets by exact equality of a 64-bit average-hash tuple:
+clusters[image_hash].append(index)
+   Real near-duplicates differing by a few hash bits land in separate singleton buckets and never cluster. This needs distance-based grouping (e.g., union-find on Hamming distance ≤ threshold), not dict-bucket equality. The test suite only exercises byte-identical duplicate pairs, so this gap is never exercised. As written, it's exact-duplicate detection, not the near-duplicate detection the ticket and ADR specifically require.
+2. Cluster-to-label assignment assumes single-label clusters without checking. _assign_splits derives a cluster's label solely from its first member:
+label = samples[cluster[0]].label
+   filing the entire cluster under that one label's quota with no check that all members share a label. A cross-class hash collision (more likely given finding 1's coarse equality check) would silently misattribute images across classes' stratification budgets. Untested.
+3. Normal-class synthesized mask shape derived from the wrong source.
+image_shape = np.array(Image.open(image_path)).shape
+mask = np.zeros(image_shape, dtype=np.uint8)
+   This takes whatever shape the raw image decodes to — including a channel axis if the PNG is RGB-encoded (common for grayscale ultrasound distributed as 3-channel PNGs) — rather than the 2D spatial shape real merged masks use. That risks a shape mismatch between normal samples and benign/malignant samples from the same Adapter: exactly the "special-cased crash" scenario the checklist says to avoid. Every test fixture is already 2D, so this is completely unguarded against real BUSI files.
+
+Bottom line
+
+Several boxes checked in the ticket's own "Comments" section aren't independently earned: the acquisition→loading pipeline is never wired end-to-end, config values are duplicated rather than read, resize is untested-in-context, and — most importantly — the duplicate-detection mechanism, the whole point of ADR-0001, only catches exact duplicates. The ready-for-human status and "all acceptance criteria met" framing should not be taken at face value.
+
+---
+
+Summary — Standards: 3 findings (1 hard violation, 2 judgement-call smells); worst issue: config values hardcoded in src/ rather than read from busi_config.yaml. Spec: 10 findings (6 missing/partial, 1 scope-creep, 3 wrong-implementation); worst issue: duplicate detection only catches exact-hash duplicates, not the near-duplicates ADR-0001 exists to catch.

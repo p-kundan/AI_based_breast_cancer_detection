@@ -12,3 +12,4 @@ torchvision
 pyyaml
 tqdm
 pytest
+kagglehub
