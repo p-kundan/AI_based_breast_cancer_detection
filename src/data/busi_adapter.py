@@ -1,3 +1,33 @@
+"""BUSI Dataset Adapter (see GLOSSARY.md): maps BUSI's folder-per-class,
+multi-mask file layout onto the common image/mask/label/split interface, via
+a Duplicate-Aware Split (ADR-0001) that keeps every image in a Duplicate
+Cluster in the same train/val/test split.
+
+Flow:
+[Input: raw_dir/<label>/<label> (<n>).png + <label> (<n>)_mask[_i].png]
+        │
+        ▼
+[load_busi_dataset]
+  ├─ mask file(s) found ──► _merge_masks ──► (H, W) uint8 mask, union of masks
+  └─ no mask (normal)    ──► np.zeros       ──► (H, W) uint8 all-zero mask
+        │
+        ▼
+[list[BusiSample(image_path, mask:(H,W) uint8, label:str, split:None)]]
+        │
+        ▼
+[_cluster_by_hash] ──► list[list[int]]  (one index-list per Duplicate Cluster)
+        │
+        ▼
+[_assign_splits]  shuffle clusters per class (seed) → cumulative 70/15/15
+        │
+        ▼
+[Output: list[BusiSample(..., split: "train"|"val"|"test")]]
+
+Caller-driven, independent of the above (not wired into load_busi_dataset):
+[(H, W) image array + (H, W) mask array] ──resize_image_and_mask──►
+    [(size[1], size[0]) image, bilinear] + [(size[1], size[0]) mask, nearest]
+"""
+
 import random
 from collections import defaultdict
 from dataclasses import dataclass
@@ -11,6 +41,18 @@ SPLIT_RATIOS = {"train": 0.70, "val": 0.15, "test": 0.15}
 
 @dataclass
 class BusiSample:
+    """One Dataset Adapter record for a single BUSI image.
+
+    Attributes:
+        image_path (pathlib.Path): Path to the source image PNG.
+        mask (np.ndarray): Shape (H, W), dtype uint8. The image's merged
+            lesion mask, or an all-zero mask synthesized for `normal`.
+        label (str): Class name, taken from the image's parent folder
+            (e.g. "benign", "malignant", "normal").
+        split (str): One of "train", "val", "test", assigned by the
+            Duplicate-Aware Split; None until `_assign_splits` runs.
+    """
+
     image_path: Path
     mask: np.ndarray
     label: str
@@ -18,6 +60,21 @@ class BusiSample:
 
 
 def _merge_masks(mask_paths):
+    """Union an image's mask files into a single binary mask.
+
+    Args:
+        mask_paths (list[pathlib.Path]): One or more mask PNGs for the same
+            image, each shape (H, W), dtype uint8, lesion pixels nonzero.
+
+    Returns:
+        np.ndarray: Shape (H, W), dtype uint8 — the pixel-wise union (max)
+        of every mask in mask_paths.
+
+    Raises:
+        FileNotFoundError: If a path in mask_paths does not exist.
+        ValueError: If the mask files have mismatched shapes (propagated
+            from numpy when combining them with np.maximum).
+    """
     merged = None
     for mask_path in mask_paths:
         mask = np.array(Image.open(mask_path))
@@ -26,6 +83,20 @@ def _merge_masks(mask_paths):
 
 
 def _average_hash(image_path, hash_size=8):
+    """Compute the perceptual hash used to detect Duplicate Clusters.
+
+    Args:
+        image_path (pathlib.Path): Path to a BUSI image PNG.
+        hash_size (int): Side length of the downscaled grayscale grid the
+            hash is computed from; the hash has hash_size * hash_size bits.
+
+    Returns:
+        tuple[bool, ...]: Length hash_size * hash_size. Two images with an
+        identical tuple are treated as the same Duplicate Cluster.
+
+    Raises:
+        FileNotFoundError: If image_path does not exist.
+    """
     image = Image.open(image_path).convert("L").resize((hash_size, hash_size))
     arr = np.array(image, dtype=np.float64)
     bits = arr > arr.mean()
@@ -33,6 +104,16 @@ def _average_hash(image_path, hash_size=8):
 
 
 def _cluster_by_hash(samples):
+    """Group sample indices into Duplicate Clusters by exact hash match.
+
+    Args:
+        samples (list[BusiSample]): Adapter records awaiting split
+            assignment; each sample's image_path is hashed.
+
+    Returns:
+        list[list[int]]: One list of indices into samples per Duplicate
+        Cluster (every sample in a cluster shares the same average hash).
+    """
     clusters = defaultdict(list)
     for index, sample in enumerate(samples):
         image_hash = _average_hash(sample.image_path)
@@ -41,6 +122,21 @@ def _cluster_by_hash(samples):
 
 
 def _assign_splits(samples, clusters, seed):
+    """Perform the Duplicate-Aware Split: assign whole Duplicate Clusters to
+    train/val/test, stratified by class label, so no cluster is split across
+    train/val/test boundaries (ADR-0001).
+
+    Args:
+        samples (list[BusiSample]): Mutated in place — each sample's .split
+            attribute is set to "train", "val", or "test".
+        clusters (list[list[int]]): Duplicate Clusters from _cluster_by_hash,
+            as lists of indices into samples.
+        seed (int): Random seed for the per-class cluster shuffle; the same
+            seed reproduces the same split assignment.
+
+    Returns:
+        None. samples is mutated in place.
+    """
     clusters_by_label = defaultdict(list)
     for cluster in clusters:
         label = samples[cluster[0]].label
@@ -68,12 +164,43 @@ def _assign_splits(samples, clusters, seed):
 
 
 def resize_image_and_mask(image, mask, size):
+    """Resize an image/mask pair with matching geometric transforms.
+
+    Args:
+        image (np.ndarray): Shape (H, W), any dtype PIL can load.
+        mask (np.ndarray): Shape (H, W), dtype uint8, aligned with image.
+        size (tuple[int, int]): Target (width, height) in pixels.
+
+    Returns:
+        tuple[np.ndarray, np.ndarray]: (resized_image, resized_mask), each
+        shape (size[1], size[0]). resized_image uses bilinear interpolation;
+        resized_mask uses nearest-neighbor so it stays binary (no
+        interpolated gray values).
+    """
     resized_image = np.array(Image.fromarray(image).resize(size, Image.BILINEAR))
     resized_mask = np.array(Image.fromarray(mask).resize(size, Image.NEAREST))
     return resized_image, resized_mask
 
 
 def load_busi_dataset(raw_dir, seed=42):
+    """Load a BUSI Dataset Adapter's samples from raw_dir.
+
+    Args:
+        raw_dir (str | pathlib.Path): Root directory with one subfolder per
+            class (e.g. benign/malignant/normal), each containing
+            "<label> (<n>).png" images and optional
+            "<label> (<n>)_mask[_i].png" mask files.
+        seed (int): Random seed for the Duplicate-Aware Split's per-class
+            cluster shuffle.
+
+    Returns:
+        list[BusiSample]: One record per image, with a merged (or
+        synthesized all-zero, for `normal`) (H, W) uint8 mask and a
+        "train"/"val"/"test" split assignment.
+
+    Raises:
+        FileNotFoundError: If raw_dir does not exist.
+    """
     raw_dir = Path(raw_dir)
     samples = []
     for class_dir in sorted(p for p in raw_dir.iterdir() if p.is_dir()):

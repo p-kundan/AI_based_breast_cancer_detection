@@ -97,3 +97,12 @@ Default canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `read
 ### Domain docs
 
 Single-context layout: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+# Code Documentation Standards
+1. Module-Level ASCII Flow Diagram:
+Every .py file inside src/ must begin with a module docstring containing a clear ASCII flow diagram that shows inputs (file paths, array/tensor shapes, dtypes), transformation steps, and outputs.python
+"""
+[Input: BUSI PNG + Mask(s)] ──► [Resize & Merge Masks (OR)] ──► [Tensor (1, 256, 256)]
+"""
+2. Detailed Google-Style Docstrings:
+Every function and class inside src/ must include a Google-style docstring documenting Args (including parameter types and tensor shapes), Returns (including return types and tensor shapes), and Raises (for invalid paths, shapes, or empty masks).
