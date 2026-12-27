@@ -18,8 +18,6 @@ import numpy as np
 import SimpleITK as sitk
 from radiomics import featureextractor
 
-DEFAULT_PARAMS_FILE = "config/busi_radiomics_params.yaml"
-
 
 class RadiomicsExtractor:
     """Wraps PyRadiomics' `RadiomicsFeatureExtractor` for Phase 1's 2D BUSI
@@ -35,13 +33,20 @@ class RadiomicsExtractor:
             this instance was built from.
     """
 
-    def __init__(self, params_file=DEFAULT_PARAMS_FILE):
+    def __init__(self, params_file):
         """
         Args:
             params_file (str | pathlib.Path): Path to a PyRadiomics
                 parameters YAML file (e.g. `config/busi_radiomics_params.
                 yaml`) defining the enabled feature classes and
-                extraction settings.
+                extraction settings. Required, not defaulted here, so the
+                path always flows in from the caller (script, notebook,
+                or test) rather than being baked into this module — this
+                mirrors every other `src/` module's config handling (e.g.
+                `src.training.trainer.Trainer`'s `checkpoint_dir`), none
+                of which default to a repo-relative path from inside
+                `src/`, where it would silently depend on the running
+                process's current working directory.
 
         Raises:
             FileNotFoundError: If `params_file` does not exist (propagated
@@ -73,6 +78,8 @@ class RadiomicsExtractor:
         Raises:
             ValueError: If `mask` has no foreground (nonzero) pixels —
                 radiomics features have no lesion ROI to describe.
+            RuntimeError: If `image` and `mask` have mismatched (H, W)
+                shapes (propagated from SimpleITK).
         """
         if not np.any(mask):
             raise ValueError(

@@ -27,7 +27,7 @@ training:
   checkpoint_dir: models/busi_classifier
 
 radiomics:
-  feature_classes: [shape, firstorder, glcm]   # used by Ticket 04 (radiomics extraction)
+  feature_classes: [shape2D, firstorder, glcm]   # used by Ticket 04 (radiomics extraction); shape2D not shape, since BUSI images are single 2D slices
   params_file: config/busi_radiomics_params.yaml
 
 segmentation:

@@ -27,7 +27,14 @@ pip install --quiet numpy versioneer wheel SimpleITK PyWavelets pykwalify six
 
 git clone --quiet --depth 1 --branch "$VERSION" \
     https://github.com/AIM-Harvard/pyradiomics.git "$WORKDIR/pyradiomics"
-sed -i 's/configparser\.SafeConfigParser()/configparser.ConfigParser()/' \
-    "$WORKDIR/pyradiomics/versioneer.py"
+
+VERSIONEER="$WORKDIR/pyradiomics/versioneer.py"
+if ! grep -q 'configparser\.SafeConfigParser()' "$VERSIONEER"; then
+    echo "install_pyradiomics.sh: expected configparser.SafeConfigParser() call" \
+         "not found in $VERSION's versioneer.py; upstream may have changed it." \
+         "Refusing to continue rather than silently skip the patch." >&2
+    exit 1
+fi
+sed -i 's/configparser\.SafeConfigParser()/configparser.ConfigParser()/' "$VERSIONEER"
 
 pip install --no-build-isolation "$WORKDIR/pyradiomics"

@@ -53,3 +53,13 @@ def test_raises_on_empty_mask():
 
     with pytest.raises(ValueError):
         extractor.extract(image, empty_mask)
+
+
+def test_raises_on_mismatched_image_and_mask_shapes():
+    extractor = RadiomicsExtractor(params_file=PARAMS_FILE)
+    image, _ = _tiny_image_and_mask()
+    mismatched_mask = np.zeros((10, 10), dtype=np.uint8)
+    mismatched_mask[2:5, 2:5] = 1
+
+    with pytest.raises(RuntimeError):
+        extractor.extract(image, mismatched_mask)
