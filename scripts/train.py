@@ -27,7 +27,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import torch
-import yaml
 from torch.utils.data import DataLoader, TensorDataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -44,6 +43,8 @@ from src.radiomics_engine.extractor import RadiomicsExtractor
 from src.segmentation.training import train_unet
 from src.training.class_weighting import build_class_weighted_cross_entropy
 from src.training.trainer import Trainer
+from src.utils.checkpoints import load_checkpoint_for_eval
+from src.utils.config import load_yaml_config
 from src.utils.seeding import set_global_seed
 
 DEFAULT_LOG_DIR = Path("outputs/logs")
@@ -214,10 +215,7 @@ def _load_frozen_classifier(config, device):
     classifier = build_resnet18_classifier(
         num_classes=len(config["model"]["classes"]), pretrained=False
     )
-    classifier.load_state_dict(torch.load(checkpoint_path, map_location=device))
-    classifier.to(device)
-    classifier.eval()
-    return classifier
+    return load_checkpoint_for_eval(classifier, checkpoint_path, device=device)
 
 
 def _train_fusion(config, samples, device, log_dir, report_dir):
@@ -342,6 +340,11 @@ def run_training(
 
 
 def main():
+    """CLI entry point: parse args, load the BUSI config, and train.
+
+    Returns:
+        None. Prints each trained model's final-epoch history record.
+    """
     parser = argparse.ArgumentParser(description="Train a Phase 1 BUSI model.")
     parser.add_argument("--config", default="config/busi_config.yaml")
     parser.add_argument("--manifest", default="data/processed/busi/manifest.csv")
@@ -351,9 +354,7 @@ def main():
     )
     args = parser.parse_args()
 
-    with open(args.config) as handle:
-        config = yaml.safe_load(handle)
-
+    config = load_yaml_config(args.config)
     results = run_training(config, args.manifest, model=args.model, device=args.device)
     for name, history in results.items():
         print(f"{name}: {history[-1]}")

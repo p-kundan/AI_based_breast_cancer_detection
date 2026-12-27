@@ -26,13 +26,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-import yaml
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.models.classifier import build_resnet18_classifier
 from src.models.gradcam import GradCAM
+from src.utils.checkpoints import load_checkpoint_for_eval
+from src.utils.config import load_yaml_config
 
 DEFAULT_OUTPUT_DIR = Path("outputs/predictions")
 
@@ -58,15 +59,19 @@ def _load_image_tensor(image_path, image_size):
 
 
 def run_prediction(
-    config, image_path, checkpoint, device="cpu", gradcam=False,
+    config, image_path, checkpoint=None, device="cpu", gradcam=False,
     output_dir=DEFAULT_OUTPUT_DIR,
 ):
     """Run the Ticket 02 classifier on one new image.
 
     Args:
-        config (dict): Parsed BUSI config, providing `data`/`model`.
+        config (dict): Parsed BUSI config, providing `data`/`model`/
+            `training`.
         image_path (str | pathlib.Path): Path to the image to classify.
-        checkpoint (str | pathlib.Path): Path to a classifier `best.pt`.
+        checkpoint (str | pathlib.Path | None): Path to a classifier
+            `best.pt`; defaults to `training.checkpoint_dir/best.pt` from
+            `config` when None, so the checkpoint location is never
+            hardcoded independently of the config that trained it.
         device (str): torch device string.
         gradcam (bool): If True, also save a Grad-CAM overlay to
             `output_dir`.
@@ -82,12 +87,11 @@ def run_prediction(
     """
     classes = config["model"]["classes"]
     image_size = tuple(config["data"]["image_size"])
+    checkpoint = checkpoint or Path(config["training"]["checkpoint_dir"]) / "best.pt"
     image_tensor = _load_image_tensor(image_path, image_size).unsqueeze(0)
 
     model = build_resnet18_classifier(num_classes=len(classes), pretrained=False)
-    model.load_state_dict(torch.load(checkpoint, map_location=device))
-    model.to(device)
-    model.eval()
+    load_checkpoint_for_eval(model, checkpoint, device=device)
 
     gradcam_path = None
     if gradcam:
@@ -123,11 +127,17 @@ def run_prediction(
 
 
 def main():
+    """CLI entry point: parse args, load the BUSI config, and predict.
+
+    Returns:
+        None. Prints the prediction result as JSON.
+    """
     parser = argparse.ArgumentParser(description="Predict a label for one BUSI image.")
     parser.add_argument("--config", default="config/busi_config.yaml")
     parser.add_argument("--image", required=True)
     parser.add_argument(
-        "--checkpoint", default="models/busi_classifier/best.pt"
+        "--checkpoint", default=None,
+        help="Defaults to training.checkpoint_dir/best.pt from --config.",
     )
     parser.add_argument("--gradcam", action="store_true")
     parser.add_argument(
@@ -135,9 +145,7 @@ def main():
     )
     args = parser.parse_args()
 
-    with open(args.config) as handle:
-        config = yaml.safe_load(handle)
-
+    config = load_yaml_config(args.config)
     result = run_prediction(
         config, args.image, checkpoint=args.checkpoint, device=args.device,
         gradcam=args.gradcam,

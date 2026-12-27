@@ -27,11 +27,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-import yaml
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, TensorDataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts.train import MODELS
 from src.data.busi_adapter import load_manifest
 from src.data.classification_dataset import AdapterClassificationDataset
 from src.data.segmentation_dataset import AdapterSegmentationDataset
@@ -42,9 +42,10 @@ from src.models.fusion_head import build_fusion_head
 from src.models.unet import build_unet_segmentation_model
 from src.radiomics_engine.extractor import RadiomicsExtractor
 from src.segmentation.losses import dice_loss
+from src.utils.checkpoints import load_checkpoint_for_eval
+from src.utils.config import load_yaml_config
 
 DEFAULT_REPORT_DIR = Path("outputs/reports")
-MODELS = ("classifier", "segmentation", "fusion")
 
 
 def _classify_loader(model, loader, classes, device):
@@ -124,9 +125,7 @@ def _evaluate_classifier(config, samples, checkpoint, device, split, report_dir)
     loader = DataLoader(dataset, batch_size=config["training"]["batch_size"])
 
     model = build_resnet18_classifier(num_classes=len(classes), pretrained=False)
-    model.load_state_dict(torch.load(checkpoint, map_location=device))
-    model.to(device)
-    model.eval()
+    load_checkpoint_for_eval(model, checkpoint, device=device)
 
     y_true, y_pred, y_probs = _classify_loader(model, loader, classes, device)
     report = classification_report(y_true, y_pred, y_probs, classes)
@@ -162,9 +161,7 @@ def _evaluate_fusion(config, samples, checkpoint, device, split, report_dir):
     classifier = build_resnet18_classifier(
         num_classes=len(config["model"]["classes"]), pretrained=False
     )
-    classifier.load_state_dict(torch.load(classifier_checkpoint, map_location=device))
-    classifier.to(device)
-    classifier.eval()
+    load_checkpoint_for_eval(classifier, classifier_checkpoint, device=device)
 
     extractor = RadiomicsExtractor(params_file=config["radiomics"]["params_file"])
     split_samples = [sample for sample in samples if sample.split == split]
@@ -177,16 +174,11 @@ def _evaluate_fusion(config, samples, checkpoint, device, split, report_dir):
         input_dim=X.shape[1], hidden_dim=config["fusion"]["hidden_dim"],
         num_classes=len(classes),
     )
-    fusion_head.load_state_dict(torch.load(checkpoint, map_location=device))
-    fusion_head.to(device)
-    fusion_head.eval()
+    load_checkpoint_for_eval(fusion_head, checkpoint, device=device)
 
-    with torch.no_grad():
-        probs = torch.softmax(fusion_head(X.to(device)), dim=1)
-    preds = probs.argmax(dim=1)
-    y_true = [classes[label] for label in y.tolist()]
-    y_pred = [classes[pred] for pred in preds.tolist()]
-    report = classification_report(y_true, y_pred, probs.cpu().numpy(), list(classes))
+    loader = DataLoader(TensorDataset(X, y), batch_size=config["fusion"]["batch_size"])
+    y_true, y_pred, y_probs = _classify_loader(fusion_head, loader, list(classes), device)
+    report = classification_report(y_true, y_pred, y_probs, list(classes))
     _save_classification_report("fusion", report, list(classes), report_dir)
     return report
 
@@ -244,9 +236,7 @@ def _evaluate_segmentation(config, samples, checkpoint, device, split, report_di
         channels=tuple(config["segmentation"]["unet_channels"]),
         strides=tuple(config["segmentation"]["unet_strides"]),
     )
-    model.load_state_dict(torch.load(checkpoint, map_location=device))
-    model.to(device)
-    model.eval()
+    load_checkpoint_for_eval(model, checkpoint, device=device)
 
     dice_scores = []
     with torch.no_grad():
@@ -341,6 +331,11 @@ def run_evaluation(
 
 
 def main():
+    """CLI entry point: parse args, load the BUSI config, and evaluate.
+
+    Returns:
+        None. Prints the report as JSON.
+    """
     parser = argparse.ArgumentParser(description="Evaluate a trained Phase 1 BUSI model.")
     parser.add_argument("--config", default="config/busi_config.yaml")
     parser.add_argument("--manifest", default="data/processed/busi/manifest.csv")
@@ -352,9 +347,7 @@ def main():
     )
     args = parser.parse_args()
 
-    with open(args.config) as handle:
-        config = yaml.safe_load(handle)
-
+    config = load_yaml_config(args.config)
     report = run_evaluation(
         config, args.manifest, model=args.model, checkpoint=args.checkpoint,
         device=args.device, split=args.split,

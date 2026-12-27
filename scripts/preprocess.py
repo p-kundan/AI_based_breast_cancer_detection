@@ -20,12 +20,11 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.data.busi_adapter import load_busi_dataset, save_manifest
 from src.data.busi_paths import resolve_raw_data_dir
+from src.utils.config import load_yaml_config
 
 DEFAULT_OUTPUT_DIR = Path("data/processed/busi")
 
@@ -63,14 +62,17 @@ def run_preprocess(config, output_dir=None):
 
 
 def main():
+    """CLI entry point: parse args, load the BUSI config, and preprocess.
+
+    Returns:
+        None.
+    """
     parser = argparse.ArgumentParser(description="Preprocess the BUSI dataset.")
     parser.add_argument("--config", default="config/busi_config.yaml")
     parser.add_argument("--output-dir", default=None)
     args = parser.parse_args()
 
-    with open(args.config) as handle:
-        config = yaml.safe_load(handle)
-
+    config = load_yaml_config(args.config)
     run_preprocess(config, output_dir=args.output_dir)
 
 
