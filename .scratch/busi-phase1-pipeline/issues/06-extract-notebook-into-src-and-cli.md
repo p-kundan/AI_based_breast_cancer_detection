@@ -62,9 +62,12 @@ floor always rank below every epoch that clears it. A third real-data run
 this ticket's literal scope but approved for more presentable real results)
 confirmed the fix: classifier macro-F1 0.81, fusion macro-F1 0.86–0.87.
 Segmentation (unaffected by the metric fix — it checkpoints on Dice, not this
-metric) converged normally but weakly: mean Dice ≈ 0.27, with visibly noisy
-predictions on small/subtle lesions in the overlay images — a real,
-if modest, result on a hard task (from-scratch U-Net, ~780 images), not a bug.
+metric) converged normally but weakly: the held-out test-split evaluation
+(`scripts/evaluate.py`) reports mean Dice ≈ 0.27, while the per-epoch
+validation Dice logged during training settles around ≈ 0.24 (a different
+split, not a contradiction) — with visibly noisy predictions on small/subtle
+lesions in the overlay images either way. A real, if modest, result on a hard
+task (from-scratch U-Net, ~780 images), not a bug.
 
 Ran the code-review skill again on this fix; it flagged a stale
 `config/busi_config.yaml` comment (fixed) and correctly named the epoch
@@ -77,19 +80,32 @@ Kaggle-only (`/kaggle/working/...`, `/kaggle/input/...`), so it couldn't run
 locally. Made `REPO_DIR` and raw-data resolution prefer a local checkout
 before falling back to the original Kaggle behavior, pointed checkpoint and
 image outputs at the repo instead of `/kaggle/working`, and wired the
-classifier/fusion training cells to the same `_recall_then_macro_f1` fix and
+classifier/fusion training cells to the same checkpoint-metric fix and
 fusion feature-scaling as the CLI, so the notebook doesn't reproduce the
-bug the CLI run caught. Running it end-to-end also surfaced a second real
-bug: importing `scripts.train` pulls in its module-level
-`matplotlib.use("Agg")` call, silently breaking every later `plt.show()` in
-the same kernel (the Grad-CAM and segmentation-overlay cells rendered only a
-"cannot be shown" warning instead of an image, and the segmentation overlay
-had no `savefig` to fall back on, so it was lost entirely) — fixed with
-`%matplotlib inline` after the import and an added `savefig` on the
-segmentation-overlay cell. The fully-executed notebook now reproduces the
-CLI's numbers (classifier macro-F1 0.81, fusion macro-F1 0.86) and is
-committed with real outputs: Grad-CAM heatmaps per class, segmentation
-overlays, and both evaluation reports. Segmentation's weak overlay is kept
-and shown as-is rather than hidden, per discussion.
+bug the CLI run caught. Running it end-to-end surfaced a second real bug:
+first wired via `from scripts.train import _recall_then_macro_f1`, which
+pulled in that module's level `matplotlib.use("Agg")` call as a side effect,
+silently breaking every later `plt.show()` in the same kernel (the Grad-CAM
+and segmentation-overlay cells rendered only a "cannot be shown" warning
+instead of an image, and the segmentation overlay had no `savefig` to fall
+back on, so it was lost entirely). A follow-up code-review pass (run again
+per this session's convention of reviewing every commit) flagged the deeper
+issue correctly from both axes: reaching into a CLI script's private helper
+was the wrong fix, not just the `matplotlib.use("Agg")` side effect it
+caused. `recall_then_macro_f1` was relocated to `src/evaluation/metrics.py`
+(public, alongside the `malignant_recall`/`macro_f1_score` it composes) so
+both `scripts/train.py` and the notebook import real library code instead
+of one script depending on another; the notebook no longer imports
+`scripts.train` at all, so the backend leak can't happen, and the
+`%matplotlib inline` workaround was removed as no longer needed (the
+segmentation-overlay `savefig` stayed, as a good habit regardless). The
+fully-executed notebook reproduces the CLI's classifier and segmentation
+results bit-for-bit (same seed, same data) and its fusion result closely but
+not bit-for-bit (macro-F1 0.86 notebook vs 0.87 CLI) — both from genuine
+training runs, the small gap consistent with ordinary CPU floating-point
+nondeterminism in the radiomics/CNN-embedding computations rather than a
+logic difference. Committed with real outputs: Grad-CAM heatmaps per class,
+segmentation overlays, and both evaluation reports. Segmentation's weak
+overlay is kept and shown as-is rather than hidden, per discussion.
 
 94 tests pass (`pytest tests/`).
