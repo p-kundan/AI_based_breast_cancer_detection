@@ -36,7 +36,6 @@ checkpoint_metric/epochs/learning_rate/batch_size/checkpoint_dir`.
 
 TDD'd per the spec's testing decisions plus this ticket's own smoke-test
 requirement — all seams confirmed up front, not re-confirmed per-seam.
-26/26 tests pass (`pytest tests/`).
 
 Also ran a one-off, uncommitted verification script locally against the
 real downloaded BUSI dataset end-to-end (load → train 1 epoch → Grad-CAM →
@@ -45,3 +44,19 @@ pass isolated unit tests. A full multi-epoch training run on the real
 dataset with persisted checkpoints/Grad-CAM images/reports under
 `models/` and `outputs/` was not done — that's an experiment-run concern,
 naturally paired with ticket 06's CLI/notebook extraction.
+
+**Post-review fixes** (code-review skill, Standards + Spec axes, run against
+this ticket's first commit): fixed a docstring typo accidentally swept into
+`busi_adapter.py`'s `BusiSample` (`i/path` → `image_path`); added missing
+docstrings on `Trainer`'s and `GradCAM`'s private helpers; normalized
+`Trainer.checkpoint_dir` to `Path` and auto-create it (previously crashed
+on the real string config value); added `src.training.class_weighting.
+build_class_weighted_cross_entropy`, which actually assembles the
+inverse-class-frequency weights into a real `nn.CrossEntropyLoss` (this
+was the gap behind checkbox 2 — the weights existed but nothing wired them
+into the loss the classifier trains with); added an optional `seed` param
+to `build_resnet18_classifier` so model init is genuinely reproducible
+(checkbox 7's "model initialization" half wasn't actually covered before);
+removed an unconditional module-level dataset load from
+`scripts/check_busi_load.py` that ran on bare import. 30/30 tests pass
+(`pytest tests/`).

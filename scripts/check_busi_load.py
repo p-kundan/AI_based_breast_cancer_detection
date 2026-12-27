@@ -30,9 +30,5 @@ def check_busi_load(raw_dir):
     return samples
 
 
-print(f" total samples: {len(check_busi_load('data/raw/Dataset_BUSI_with_GT'))}")
-
-
-
 if __name__ == "__main__":
     check_busi_load("data/raw/Dataset_BUSI_with_GT")

@@ -18,6 +18,8 @@
          macro_f1, is_best (True for exactly the globally best epoch so far)]
 """
 
+from pathlib import Path
+
 import numpy as np
 import torch
 
@@ -66,7 +68,7 @@ class Trainer:
             checkpoint_metric_fn (Callable[[list[str], list[str]], float]):
                 Checkpoint-selection score; higher is better.
             checkpoint_dir (str | pathlib.Path): Directory `best.pt` is
-                written to; must already exist.
+                written to; created (with parents) if it does not exist.
             device (str): torch device string to move `model` and batches
                 to.
             seed (int): Random seed governing training-time randomness
@@ -80,10 +82,19 @@ class Trainer:
         self.criterion = criterion
         self.classes = classes
         self.checkpoint_metric_fn = checkpoint_metric_fn
-        self.checkpoint_dir = checkpoint_dir
+        self.checkpoint_dir = Path(checkpoint_dir)
+        self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         self.device = device
 
     def _train_one_epoch(self, train_loader):
+        """Run one full pass over `train_loader`, updating `self.model`.
+
+        Args:
+            train_loader (torch.utils.data.DataLoader): Yields (images, labels).
+
+        Returns:
+            None. `self.model`'s parameters are updated in place.
+        """
         self.model.train()
         for images, labels in train_loader:
             images = images.to(self.device)
@@ -95,6 +106,18 @@ class Trainer:
             self.optimizer.step()
 
     def _default_evaluate(self, model, val_loader, device):
+        """Run a real forward pass over `val_loader` with no gradient tracking.
+
+        Args:
+            model (torch.nn.Module): Model to evaluate.
+            val_loader (torch.utils.data.DataLoader): Yields (images, labels).
+            device (str): torch device string to move batches to.
+
+        Returns:
+            tuple[list[str], list[str], np.ndarray]: (y_true, y_pred, y_probs)
+            where y_true/y_pred are label strings (via `self.classes`) and
+            y_probs has shape (N, len(self.classes)).
+        """
         model.eval()
         y_true, y_pred, batched_probs = [], [], []
         with torch.no_grad():

@@ -65,6 +65,7 @@ class AdapterClassificationDataset(torch.utils.data.Dataset):
 
         Raises:
             FileNotFoundError: If the sample's image_path does not exist.
+            ValueError: If the sample's label is not present in `self.classes`.
         """
         sample = self.samples[index]
         image = Image.open(sample.image_path).convert("L").resize(

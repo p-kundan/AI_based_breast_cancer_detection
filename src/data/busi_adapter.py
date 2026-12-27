@@ -44,7 +44,7 @@ class BusiSample:
     """One Dataset Adapter record for a single BUSI image.
 
     Attributes:
-        i/path (pathlib.Path): Path to the source image PNG.
+        image_path (pathlib.Path): Path to the source image PNG.
         mask (np.ndarray): Shape (H, W), dtype uint8. The image's merged
             lesion mask, or an all-zero mask synthesized for `normal`.
         label (str): Class name, taken from the image's parent folder

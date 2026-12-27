@@ -41,9 +41,30 @@ class GradCAM:
         target_layer.register_full_backward_hook(self._save_gradients)
 
     def _save_activations(self, module, module_input, output):
+        """Forward-hook callback: cache `target_layer`'s output activations.
+
+        Args:
+            module (torch.nn.Module): `target_layer` itself (hook signature).
+            module_input (tuple): `target_layer`'s input tensors (unused).
+            output (torch.Tensor): Shape (N, C, Hf, Wf), `target_layer`'s output.
+
+        Returns:
+            None. Sets `self._activations`.
+        """
         self._activations = output.detach()
 
     def _save_gradients(self, module, grad_input, grad_output):
+        """Backward-hook callback: cache the gradient flowing into `target_layer`.
+
+        Args:
+            module (torch.nn.Module): `target_layer` itself (hook signature).
+            grad_input (tuple): Gradient w.r.t. `target_layer`'s inputs (unused).
+            grad_output (tuple[torch.Tensor]): grad_output[0] has shape
+                (N, C, Hf, Wf), the gradient w.r.t. `target_layer`'s output.
+
+        Returns:
+            None. Sets `self._gradients`.
+        """
         self._gradients = grad_output[0].detach()
 
     def generate(self, input_tensor, class_idx=None):

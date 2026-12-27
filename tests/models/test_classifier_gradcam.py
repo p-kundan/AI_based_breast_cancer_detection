@@ -35,6 +35,20 @@ def test_gradcam_outputs_one_heatmap_per_image_matching_input_spatial_size():
     assert heatmaps.max() <= 1.0
 
 
+def test_same_seed_reproduces_identical_fc_layer_initialization():
+    model_a = build_resnet18_classifier(num_classes=NUM_CLASSES, pretrained=False, seed=42)
+    model_b = build_resnet18_classifier(num_classes=NUM_CLASSES, pretrained=False, seed=42)
+
+    assert torch.equal(model_a.fc.weight, model_b.fc.weight)
+
+
+def test_different_seeds_produce_different_fc_layer_initialization():
+    model_a = build_resnet18_classifier(num_classes=NUM_CLASSES, pretrained=False, seed=1)
+    model_b = build_resnet18_classifier(num_classes=NUM_CLASSES, pretrained=False, seed=2)
+
+    assert not torch.equal(model_a.fc.weight, model_b.fc.weight)
+
+
 def test_one_training_step_runs_without_error():
     model = build_resnet18_classifier(num_classes=NUM_CLASSES, pretrained=False)
     images, labels = _tiny_batch()
