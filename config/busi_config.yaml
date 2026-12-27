@@ -5,7 +5,7 @@ seed: 42
 
 data:
   dataset_id: aryashah2k/breast-ultrasound-images-dataset   # kagglehub fallback id
-  raw_dir: data/raw/busi
+  raw_dir: data/raw/Dataset_BUSI_with_GT   # native path checked first; kagglehub used only if absent
   image_size: [224, 224]
   split_ratios:
     train: 0.70

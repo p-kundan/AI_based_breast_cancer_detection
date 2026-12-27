@@ -26,8 +26,14 @@ Flow:
 Caller-driven, independent of the above (not wired into load_busi_dataset):
 [(H, W) image array + (H, W) mask array] ──resize_image_and_mask──►
     [(size[1], size[0]) image, bilinear] + [(size[1], size[0]) mask, nearest]
+
+[list[BusiSample]] ──save_manifest──► [output_dir/manifest.csv +
+    output_dir/masks/<label>/<stem>_mask.png] ──load_manifest──►
+    [list[BusiSample]], so scripts/train.py, evaluate.py and predict.py can
+    reuse one Duplicate-Aware Split without re-hashing the raw dataset.
 """
 
+import csv
 import random
 from collections import defaultdict
 from dataclasses import dataclass
@@ -221,4 +227,70 @@ def load_busi_dataset(raw_dir, seed=42):
 
     clusters = _cluster_by_hash(samples)
     _assign_splits(samples, clusters, seed)
+    return samples
+
+
+def save_manifest(samples, output_dir):
+    """Persist a split-assigned Dataset Adapter's samples to output_dir.
+
+    Lets scripts/preprocess.py cache `load_busi_dataset`'s mask-merge and
+    Duplicate-Aware Split work once, so scripts/train.py, evaluate.py, and
+    predict.py can reuse the exact same split via `load_manifest` without
+    re-hashing the raw dataset on every run.
+
+    Args:
+        samples (list[BusiSample]): Split-assigned samples, as returned by
+            `load_busi_dataset`.
+        output_dir (str | pathlib.Path): Directory the manifest and merged
+            masks are written to; created (with parents) if missing.
+
+    Returns:
+        pathlib.Path: Path to the written output_dir/manifest.csv.
+    """
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = output_dir / "manifest.csv"
+
+    with open(manifest_path, "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["image_path", "mask_path", "label", "split"])
+        for sample in samples:
+            mask_dir = output_dir / "masks" / sample.label
+            mask_dir.mkdir(parents=True, exist_ok=True)
+            mask_path = mask_dir / f"{sample.image_path.stem}_mask.png"
+            Image.fromarray(sample.mask).save(mask_path)
+            writer.writerow(
+                [str(sample.image_path), str(mask_path), sample.label, sample.split]
+            )
+
+    return manifest_path
+
+
+def load_manifest(manifest_path):
+    """Load a Dataset Adapter's samples back from `save_manifest`'s output.
+
+    Args:
+        manifest_path (str | pathlib.Path): Path to a manifest.csv written
+            by `save_manifest`.
+
+    Returns:
+        list[BusiSample]: One record per manifest row, in file order, with
+        `.mask` re-loaded from its persisted PNG.
+
+    Raises:
+        FileNotFoundError: If manifest_path or one of its referenced mask
+            PNGs does not exist.
+    """
+    samples = []
+    with open(manifest_path, newline="") as handle:
+        for row in csv.DictReader(handle):
+            mask = np.array(Image.open(row["mask_path"]).convert("L"))
+            samples.append(
+                BusiSample(
+                    image_path=Path(row["image_path"]),
+                    mask=mask,
+                    label=row["label"],
+                    split=row["split"],
+                )
+            )
     return samples
