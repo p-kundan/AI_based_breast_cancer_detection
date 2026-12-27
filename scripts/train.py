@@ -9,12 +9,12 @@
         ├─ segmentation ──► AdapterSegmentationDataset ──► MONAI UNet ──►
         │                   train_unet (Dice loss)
         └─ fusion       ──► frozen classifier checkpoint + RadiomicsExtractor
-                            ──► build_fusion_features ──► fusion head ──►
-                            Trainer.fit
+                            ──► build_fusion_features ──► fit_scaler/apply_scaler
+                            ──► fusion head ──► Trainer.fit
         │
         ▼
-[Output: <model>/checkpoint_dir/best.pt, log_dir/<model>_history.json,
-         report_dir/<model>_training_curve.png]
+[Output: <model>/checkpoint_dir/best.pt (+ feature_scaler.pt for fusion),
+         log_dir/<model>_history.json, report_dir/<model>_training_curve.png]
 """
 
 import argparse
@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.data.busi_adapter import load_manifest
 from src.data.classification_dataset import AdapterClassificationDataset
 from src.data.segmentation_dataset import AdapterSegmentationDataset
-from src.evaluation.metrics import malignant_recall
+from src.evaluation.metrics import macro_f1_score, malignant_recall
 from src.fusion_classifier.dataset import build_fusion_features
 from src.models.classifier import build_resnet18_classifier
 from src.models.fusion_head import build_fusion_head
@@ -45,11 +45,66 @@ from src.training.class_weighting import build_class_weighted_cross_entropy
 from src.training.trainer import Trainer
 from src.utils.checkpoints import load_checkpoint_for_eval
 from src.utils.config import load_yaml_config
+from src.utils.feature_scaling import apply_scaler, fit_scaler, save_scaler
 from src.utils.seeding import set_global_seed
 
 DEFAULT_LOG_DIR = Path("outputs/logs")
 DEFAULT_REPORT_DIR = Path("outputs/reports")
 MODELS = ("classifier", "segmentation", "fusion")
+FEATURE_SCALER_FILENAME = "feature_scaler.pt"
+
+
+def _recall_then_macro_f1(classes, malignant_label="malignant", min_recall=0.5):
+    """Build a checkpoint-selection metric: a malignant-recall floor,
+    then macro-F1 among the epochs that clear it.
+
+    The spec's chosen checkpoint metric (malignant-class recall alone)
+    has a ceiling effect: recall caps at 1.0, so once some epoch hits it
+    — even a barely-trained one that gets there by predicting the
+    minority class indiscriminately — `Trainer`'s strict `score >
+    best_score` comparison can never let a later, better-calibrated epoch
+    replace it, because macro-F1 is only logged for context, never
+    consulted. Making recall dominant by scaling it (e.g. `recall * 1000
+    + macro_f1`) does not fix this: a degenerate epoch that reaches the
+    trivial `recall == 1.0` by predicting the minority class almost
+    everywhere still outranks every later epoch, since real training
+    naturally trades that trivial perfect recall for a lower, more
+    realistic one as it learns to also get the majority class right —
+    and under a dominant-recall scheme, any recall below 1.0 loses no
+    matter how much better its macro-F1 is. That was observed on a real
+    training run: epoch 0's indiscriminate "mostly malignant" collapse
+    got recall 1.0 and stayed "best" through 30 epochs of genuine
+    learning that settled at a lower, but far-better-calibrated, recall.
+
+    The fix is to stop treating recall as continuously dominant and use
+    it as a floor instead: any epoch whose malignant recall is at least
+    `min_recall` is "clinically acceptable", and among those, the one
+    with the best macro-F1 wins outright, regardless of exactly how much
+    higher another acceptable epoch's recall was. An epoch that does not
+    clear the floor is ranked below every epoch that does, by its raw
+    recall. This stays entirely inside this script: it does not change
+    `Trainer`'s comparison logic or its contract.
+
+    Args:
+        classes (list[str]): Class names, passed through to
+            `macro_f1_score`.
+        malignant_label (str): The label value identifying the malignant
+            class, passed through to `malignant_recall`.
+        min_recall (float): The malignant-recall floor an epoch must
+            clear to be ranked by macro-F1 instead of by raw recall.
+
+    Returns:
+        Callable[[list[str], list[str]], float]: A `checkpoint_metric_fn`
+        for `src.training.trainer.Trainer`.
+    """
+
+    def score(y_true, y_pred):
+        recall = malignant_recall(y_true, y_pred, malignant_label=malignant_label)
+        if recall < min_recall:
+            return recall
+        return 1.0 + macro_f1_score(y_true, y_pred, classes)
+
+    return score
 
 
 def _write_history(name, history, metric_key, log_dir, report_dir):
@@ -130,7 +185,7 @@ def _train_classifier(config, samples, device, log_dir, report_dir):
         optimizer=optimizer,
         criterion=criterion,
         classes=classes,
-        checkpoint_metric_fn=malignant_recall,
+        checkpoint_metric_fn=_recall_then_macro_f1(classes),
         checkpoint_dir=config["training"]["checkpoint_dir"],
         device=device,
         seed=config["seed"],
@@ -223,6 +278,14 @@ def _train_fusion(config, samples, device, log_dir, report_dir):
     features (two-stage: embeddings/features assembled first, then the
     head is trained via the generic `Trainer`).
 
+    The concatenated feature vector mixes CNN-embedding values (roughly
+    unit scale) with raw radiomics statistics (wildly different numeric
+    ranges across shape/first-order/GLCM features); standardizing it
+    (fit on train, applied to train/val identically) keeps Adam's updates
+    well-scaled. The fitted mean/std are persisted next to the checkpoint
+    so `scripts.evaluate.run_evaluation` reuses the exact same train-fitted
+    statistics on the test split, never refitting on it.
+
     Args:
         config (dict): Parsed BUSI config, providing `data`/`radiomics`/
             `fusion`/`model`/`training`.
@@ -257,6 +320,14 @@ def _train_fusion(config, samples, device, log_dir, report_dir):
         image_size=image_size, device=device,
     )
 
+    feature_mean, feature_std = fit_scaler(X_train)
+    X_train = apply_scaler(X_train, feature_mean, feature_std)
+    X_val = apply_scaler(X_val, feature_mean, feature_std)
+    save_scaler(
+        feature_mean, feature_std,
+        Path(config["fusion"]["checkpoint_dir"]) / FEATURE_SCALER_FILENAME,
+    )
+
     batch_size = config["fusion"]["batch_size"]
     train_loader = DataLoader(
         TensorDataset(X_train, y_train), batch_size=batch_size, shuffle=True
@@ -278,7 +349,7 @@ def _train_fusion(config, samples, device, log_dir, report_dir):
         optimizer=optimizer,
         criterion=torch.nn.CrossEntropyLoss(),
         classes=list(classes),
-        checkpoint_metric_fn=malignant_recall,
+        checkpoint_metric_fn=_recall_then_macro_f1(list(classes)),
         checkpoint_dir=config["fusion"]["checkpoint_dir"],
         device=device,
         seed=config["seed"],

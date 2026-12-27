@@ -21,7 +21,7 @@ model:
 training:
   loss_weighting: inverse_class_frequency   # used by Ticket 02 (classifier)
   checkpoint_metric: malignant_recall       # primary checkpoint-selection metric
-  epochs: 20
+  epochs: 30
   learning_rate: 0.0001
   batch_size: 32
   checkpoint_dir: models/busi_classifier
@@ -34,7 +34,7 @@ segmentation:
   lesion_classes: [benign, malignant]   # used by Ticket 03 (U-Net segmentation); normal excluded
   unet_channels: [16, 32, 64, 128, 256]
   unet_strides: [2, 2, 2, 2]
-  epochs: 20
+  epochs: 30
   learning_rate: 0.0001
   batch_size: 16
   checkpoint_dir: models/busi_segmentation
@@ -43,7 +43,7 @@ fusion:
   classes: [benign, malignant]   # used by Ticket 05 (fusion classifier); normal excluded per ADR-0002
   hidden_dim: 64
   checkpoint_metric: malignant_recall
-  epochs: 20
+  epochs: 60
   learning_rate: 0.0001
   batch_size: 32
   checkpoint_dir: models/busi_fusion

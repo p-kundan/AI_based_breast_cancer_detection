@@ -4,8 +4,9 @@
         ▼
 [load_manifest ──► filter to --split (default "test")]
         │
-        ├─ classifier/fusion ──► forward pass, no grad ──►
-        │                        src.evaluation.metrics.classification_report
+        ├─ classifier/fusion ──► forward pass (fusion: features standardized
+        │                        with the scaler fit during training), no grad
+        │                        ──► src.evaluation.metrics.classification_report
         │                        ──► confusion-matrix heatmap
         └─ segmentation      ──► dice_loss over the split ──► mean Dice ──►
                                  (image, ground truth, predicted) overlay grid
@@ -31,7 +32,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.train import MODELS
+from scripts.train import FEATURE_SCALER_FILENAME, MODELS
 from src.data.busi_adapter import load_manifest
 from src.data.classification_dataset import AdapterClassificationDataset
 from src.data.segmentation_dataset import AdapterSegmentationDataset
@@ -44,6 +45,7 @@ from src.radiomics_engine.extractor import RadiomicsExtractor
 from src.segmentation.losses import dice_loss
 from src.utils.checkpoints import load_checkpoint_for_eval
 from src.utils.config import load_yaml_config
+from src.utils.feature_scaling import apply_scaler, load_scaler
 
 DEFAULT_REPORT_DIR = Path("outputs/reports")
 
@@ -152,7 +154,10 @@ def _evaluate_fusion(config, samples, checkpoint, device, split, report_dir):
 
     Raises:
         FileNotFoundError: If no classifier checkpoint exists yet (the
-            fusion head's frozen embeddings depend on it).
+            fusion head's frozen embeddings depend on it), or if
+            `checkpoint`'s directory has no `feature_scaler.pt` (the
+            fusion head must have been trained via `scripts.train`, which
+            fits and persists it).
     """
     classes = tuple(config["fusion"]["classes"])
     image_size = tuple(config["data"]["image_size"])
@@ -169,6 +174,10 @@ def _evaluate_fusion(config, samples, checkpoint, device, split, report_dir):
         classifier, extractor, split_samples, classes=classes,
         image_size=image_size, device=device,
     )
+    feature_mean, feature_std = load_scaler(
+        Path(checkpoint).parent / FEATURE_SCALER_FILENAME
+    )
+    X = apply_scaler(X, feature_mean, feature_std)
 
     fusion_head = build_fusion_head(
         input_dim=X.shape[1], hidden_dim=config["fusion"]["hidden_dim"],

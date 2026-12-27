@@ -7,7 +7,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.train import run_training
+from scripts.train import _recall_then_macro_f1, run_training
 
 
 def _make_manifest(tmp_path, per_class=6):
@@ -155,3 +155,53 @@ def test_same_seed_reproduces_identical_classifier_weights(tmp_path):
     state_b = torch.load(tmp_path / "models_b" / "best.pt")
     for key in state_a:
         assert torch.equal(state_a[key], state_b[key])
+
+
+def test_recall_then_macro_f1_breaks_ties_in_recall_by_macro_f1():
+    classes = ["benign", "malignant"]
+    score = _recall_then_macro_f1(classes)
+
+    # Both predictions give malignant recall 1.0 (the single malignant
+    # sample is always caught), but the second has far fewer false
+    # positives on benign, so a much higher macro-F1.
+    degenerate_score = score(
+        ["benign", "benign", "malignant"], ["malignant", "malignant", "malignant"]
+    )
+    accurate_score = score(
+        ["benign", "benign", "malignant"], ["benign", "benign", "malignant"]
+    )
+
+    assert accurate_score > degenerate_score
+
+
+def test_recall_then_macro_f1_treats_a_recall_below_the_floor_as_worse_than_any_epoch_above_it():
+    classes = ["benign", "malignant"]
+    score = _recall_then_macro_f1(classes, min_recall=0.5)
+
+    # Misses every malignant case (recall 0.0, below the floor) even
+    # though it gets every benign case right.
+    below_floor = score(["benign", "malignant"], ["benign", "benign"])
+    # Clears the floor (recall 1.0) despite a much worse macro-F1 than
+    # the epoch above.
+    above_floor = score(["benign", "malignant"], ["malignant", "malignant"])
+
+    assert above_floor > below_floor
+
+
+def test_recall_then_macro_f1_lets_a_well_calibrated_epoch_beat_a_degenerate_perfect_recall_one():
+    classes = ["benign", "malignant"]
+    score = _recall_then_macro_f1(classes, min_recall=0.5)
+    y_true = ["benign"] * 6 + ["malignant"] * 2
+
+    # Predicts malignant for almost everything: trivial recall 1.0, but
+    # a very poor macro-F1 from the wave of false positives on benign.
+    degenerate = score(y_true, ["malignant"] * 8)
+    # Realistic, well-calibrated predictions: only catches half the
+    # malignant cases (recall 0.5, clears the floor but is nowhere near
+    # 1.0) while getting every benign case right, for a far better
+    # macro-F1 overall.
+    well_calibrated = score(
+        y_true, ["benign"] * 6 + ["malignant", "benign"]
+    )
+
+    assert well_calibrated > degenerate
