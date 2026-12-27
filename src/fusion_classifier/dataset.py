@@ -27,9 +27,7 @@ import torch
 from PIL import Image
 
 from src.fusion_classifier.embeddings import extract_penultimate_embeddings
-from src.radiomics_engine.dataset import extract_lesion_features
-
-LESION_CLASSES = ("benign", "malignant")
+from src.radiomics_engine.dataset import LESION_CLASSES, extract_lesion_features
 
 
 def build_fusion_features(
