@@ -60,9 +60,8 @@ def macro_f1_score(y_true, y_pred, labels):
 def malignant_recall(y_true, y_pred, malignant_label="malignant"):
     """Compute recall (sensitivity) for the malignant class alone.
 
-    Used as the checkpoint-selection metric (ADR'd: malignant-class
-    recall takes priority over macro-F1 per the clinical cost of a missed
-    malignant case).
+    Per the clinical cost of a missed malignant case, this is the floor
+    `recall_then_macro_f1` (below) builds checkpoint selection on.
 
     Args:
         y_true (list[str]): Length N true class labels.
@@ -77,6 +76,59 @@ def malignant_recall(y_true, y_pred, malignant_label="malignant"):
     y_pred = np.asarray(y_pred)
     is_malignant = y_true == malignant_label
     return (y_pred[is_malignant] == malignant_label).sum() / is_malignant.sum()
+
+
+def recall_then_macro_f1(labels, malignant_label="malignant", min_recall=0.5):
+    """Build a checkpoint-selection metric: a malignant-recall floor,
+    then macro-F1 among the epochs that clear it.
+
+    Malignant recall alone has a ceiling effect: recall caps at 1.0, so
+    once some epoch hits it — even a barely-trained one that gets there
+    by predicting the minority class indiscriminately — a strict
+    `score > best_score` comparison can never let a later, better-
+    calibrated epoch replace it, because macro-F1 is never consulted.
+    Making recall dominant by scaling it (e.g. `recall * 1000 +
+    macro_f1`) does not fix this: a degenerate epoch that reaches the
+    trivial `recall == 1.0` by predicting the minority class almost
+    everywhere still outranks every later epoch, since real training
+    naturally trades that trivial perfect recall for a lower, more
+    realistic one as it learns to also get the majority class right —
+    and under a dominant-recall scheme, any recall below 1.0 loses no
+    matter how much better its macro-F1 is. That was observed on this
+    project's own real training run: an early epoch's indiscriminate
+    "mostly malignant" collapse got recall 1.0 and stayed "best" through
+    many epochs of genuine learning that settled at a lower, but
+    far-better-calibrated, recall.
+
+    The fix is to stop treating recall as continuously dominant and use
+    it as a floor instead: any epoch whose malignant recall is at least
+    `min_recall` is "clinically acceptable", and among those, the one
+    with the best macro-F1 wins outright, regardless of exactly how much
+    higher another acceptable epoch's recall was. An epoch that does not
+    clear the floor is ranked below every epoch that does, by its raw
+    recall.
+
+    Args:
+        labels (list[str]): Class names, passed through to
+            `macro_f1_score`.
+        malignant_label (str): The label value identifying the malignant
+            class, passed through to `malignant_recall`.
+        min_recall (float): The malignant-recall floor an epoch must
+            clear to be ranked by macro-F1 instead of by raw recall.
+
+    Returns:
+        Callable[[list[str], list[str]], float]: A checkpoint-selection
+        metric function of (y_true, y_pred), e.g. for
+        `src.training.trainer.Trainer`'s `checkpoint_metric_fn`.
+    """
+
+    def score(y_true, y_pred):
+        recall = malignant_recall(y_true, y_pred, malignant_label=malignant_label)
+        if recall < min_recall:
+            return recall
+        return 1.0 + macro_f1_score(y_true, y_pred, labels)
+
+    return score
 
 
 def multiclass_auc(y_true, y_probs, labels):

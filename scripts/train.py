@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.data.busi_adapter import load_manifest
 from src.data.classification_dataset import AdapterClassificationDataset
 from src.data.segmentation_dataset import AdapterSegmentationDataset
-from src.evaluation.metrics import macro_f1_score, malignant_recall
+from src.evaluation.metrics import recall_then_macro_f1
 from src.fusion_classifier.dataset import build_fusion_features
 from src.models.classifier import build_resnet18_classifier
 from src.models.fusion_head import build_fusion_head
@@ -52,59 +52,6 @@ DEFAULT_LOG_DIR = Path("outputs/logs")
 DEFAULT_REPORT_DIR = Path("outputs/reports")
 MODELS = ("classifier", "segmentation", "fusion")
 FEATURE_SCALER_FILENAME = "feature_scaler.pt"
-
-
-def _recall_then_macro_f1(classes, malignant_label="malignant", min_recall=0.5):
-    """Build a checkpoint-selection metric: a malignant-recall floor,
-    then macro-F1 among the epochs that clear it.
-
-    The spec's chosen checkpoint metric (malignant-class recall alone)
-    has a ceiling effect: recall caps at 1.0, so once some epoch hits it
-    — even a barely-trained one that gets there by predicting the
-    minority class indiscriminately — `Trainer`'s strict `score >
-    best_score` comparison can never let a later, better-calibrated epoch
-    replace it, because macro-F1 is only logged for context, never
-    consulted. Making recall dominant by scaling it (e.g. `recall * 1000
-    + macro_f1`) does not fix this: a degenerate epoch that reaches the
-    trivial `recall == 1.0` by predicting the minority class almost
-    everywhere still outranks every later epoch, since real training
-    naturally trades that trivial perfect recall for a lower, more
-    realistic one as it learns to also get the majority class right —
-    and under a dominant-recall scheme, any recall below 1.0 loses no
-    matter how much better its macro-F1 is. That was observed on a real
-    training run: epoch 0's indiscriminate "mostly malignant" collapse
-    got recall 1.0 and stayed "best" through 30 epochs of genuine
-    learning that settled at a lower, but far-better-calibrated, recall.
-
-    The fix is to stop treating recall as continuously dominant and use
-    it as a floor instead: any epoch whose malignant recall is at least
-    `min_recall` is "clinically acceptable", and among those, the one
-    with the best macro-F1 wins outright, regardless of exactly how much
-    higher another acceptable epoch's recall was. An epoch that does not
-    clear the floor is ranked below every epoch that does, by its raw
-    recall. This stays entirely inside this script: it does not change
-    `Trainer`'s comparison logic or its contract.
-
-    Args:
-        classes (list[str]): Class names, passed through to
-            `macro_f1_score`.
-        malignant_label (str): The label value identifying the malignant
-            class, passed through to `malignant_recall`.
-        min_recall (float): The malignant-recall floor an epoch must
-            clear to be ranked by macro-F1 instead of by raw recall.
-
-    Returns:
-        Callable[[list[str], list[str]], float]: A `checkpoint_metric_fn`
-        for `src.training.trainer.Trainer`.
-    """
-
-    def score(y_true, y_pred):
-        recall = malignant_recall(y_true, y_pred, malignant_label=malignant_label)
-        if recall < min_recall:
-            return recall
-        return 1.0 + macro_f1_score(y_true, y_pred, classes)
-
-    return score
 
 
 def _write_history(name, history, metric_key, log_dir, report_dir):
@@ -185,7 +132,7 @@ def _train_classifier(config, samples, device, log_dir, report_dir):
         optimizer=optimizer,
         criterion=criterion,
         classes=classes,
-        checkpoint_metric_fn=_recall_then_macro_f1(classes),
+        checkpoint_metric_fn=recall_then_macro_f1(classes),
         checkpoint_dir=config["training"]["checkpoint_dir"],
         device=device,
         seed=config["seed"],
@@ -349,7 +296,7 @@ def _train_fusion(config, samples, device, log_dir, report_dir):
         optimizer=optimizer,
         criterion=torch.nn.CrossEntropyLoss(),
         classes=list(classes),
-        checkpoint_metric_fn=_recall_then_macro_f1(list(classes)),
+        checkpoint_metric_fn=recall_then_macro_f1(list(classes)),
         checkpoint_dir=config["fusion"]["checkpoint_dir"],
         device=device,
         seed=config["seed"],
