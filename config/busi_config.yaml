@@ -14,9 +14,17 @@ data:
 
 model:
   backbone: resnet18        # used by Ticket 02 (classifier)
+  pretrained: true
+  classes: [benign, malignant, normal]
+  gradcam_target_layer: layer4   # ResNet18's final conv block
 
 training:
   loss_weighting: inverse_class_frequency   # used by Ticket 02 (classifier)
+  checkpoint_metric: malignant_recall       # primary checkpoint-selection metric
+  epochs: 20
+  learning_rate: 0.0001
+  batch_size: 32
+  checkpoint_dir: models/busi_classifier
 
 radiomics:
   feature_classes: [shape, firstorder, glcm]   # used by Ticket 04 (radiomics extraction)
