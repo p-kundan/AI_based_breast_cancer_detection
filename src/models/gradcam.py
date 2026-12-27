@@ -77,7 +77,8 @@ class GradCAM:
 
         Returns:
             np.ndarray: Shape (N, H, W), float, each image's heatmap
-            independently normalized to [0, 1].
+            independently normalized to [0, 1]. Always a CPU array, even
+            when `input_tensor`/`self.model` are on a CUDA device.
         """
         self.model.zero_grad()
         logits = self.model(input_tensor)
@@ -86,7 +87,7 @@ class GradCAM:
             target_classes = logits.argmax(dim=1)
         else:
             target_classes = torch.full(
-                (logits.shape[0],), class_idx, dtype=torch.long
+                (logits.shape[0],), class_idx, dtype=torch.long, device=logits.device
             )
 
         selected_logits = logits.gather(1, target_classes.view(-1, 1)).squeeze(1)
@@ -103,4 +104,4 @@ class GradCAM:
         cam_max = flat_cam.max(dim=1).values.view(-1, 1, 1)
         cam = (cam - cam_min) / (cam_max - cam_min + 1e-8)
 
-        return cam.detach().numpy()
+        return cam.detach().cpu().numpy()

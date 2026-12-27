@@ -10,7 +10,17 @@ albumentations
 torch==2.9.1
 torchvision==0.24.1
 monai==1.6.2
+SimpleITK
+PyWavelets
+pykwalify
+six
 pyyaml
 tqdm
 pytest
 kagglehub
+
+# pyradiomics is deliberately not listed above: its 3.1.0 PyPI sdist is
+# missing C-extension headers and its vendored versioneer.py breaks on
+# Python 3.12, so a plain `pip install -r requirements.txt` cannot build
+# it. Run scripts/install_pyradiomics.sh once (after the packages above
+# are installed) to install it from source instead.

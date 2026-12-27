@@ -1,0 +1,26 @@
+# PyRadiomics parameters for Phase 1 (BUSI breast ultrasound), used by
+# Ticket 04's radiomics extractor (src/radiomics_engine/).
+#
+# Restricted to shape, first-order, and GLCM feature classes per the
+# Phase 1 spec (robust to ultrasound speckle noise; CT/MRI-tuned classes
+# like GLRLM/GLSZM/GLDM/NGTDM are intentionally left out, not merely
+# disabled by omission of a comment). BUSI images are single 2D slices,
+# so PyRadiomics' 2D shape descriptors (`shape2D`) are used in place of
+# its 3D-only `shape` class, with `force2D` telling PyRadiomics to treat
+# every image as one 2D slice rather than a 3D volume.
+#
+# Widen the feature set later by editing this file alone — no change to
+# extraction code is needed (see src/radiomics_engine/extractor.py).
+
+imageType:
+  Original: {}
+
+featureClass:
+  shape2D:
+  firstorder:
+  glcm:
+
+setting:
+  force2D: true
+  force2Ddimension: 0
+  label: 1

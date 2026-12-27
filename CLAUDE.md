@@ -43,6 +43,7 @@ license-restricted — only `.gitkeep` placeholders are tracked.
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+bash scripts/install_pyradiomics.sh   # radiomics features (Ticket 04); see its header for why
 ```
 
 ## Getting data
