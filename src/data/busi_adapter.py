@@ -44,7 +44,7 @@ class BusiSample:
     """One Dataset Adapter record for a single BUSI image.
 
     Attributes:
-        image_path (pathlib.Path): Path to the source image PNG.
+        i/path (pathlib.Path): Path to the source image PNG.
         mask (np.ndarray): Shape (H, W), dtype uint8. The image's merged
             lesion mask, or an all-zero mask synthesized for `normal`.
         label (str): Class name, taken from the image's parent folder
@@ -64,7 +64,8 @@ def _merge_masks(mask_paths):
 
     Args:
         mask_paths (list[pathlib.Path]): One or more mask PNGs for the same
-            image, each shape (H, W), dtype uint8, lesion pixels nonzero.
+            image, each convertible to shape (H, W) (grayscale, RGB, or
+            RGBA source files are all accepted), lesion pixels nonzero.
 
     Returns:
         np.ndarray: Shape (H, W), dtype uint8 — the pixel-wise union (max)
@@ -72,12 +73,12 @@ def _merge_masks(mask_paths):
 
     Raises:
         FileNotFoundError: If a path in mask_paths does not exist.
-        ValueError: If the mask files have mismatched shapes (propagated
-            from numpy when combining them with np.maximum).
+        ValueError: If the mask files have mismatched (H, W) shapes
+            (propagated from numpy when combining them with np.maximum).
     """
     merged = None
     for mask_path in mask_paths:
-        mask = np.array(Image.open(mask_path))
+        mask = np.array(Image.open(mask_path).convert("L"))
         merged = mask if merged is None else np.maximum(merged, mask)
     return merged
 
@@ -212,7 +213,7 @@ def load_busi_dataset(raw_dir, seed=42):
             if mask_paths:
                 mask = _merge_masks(mask_paths)
             else:
-                image_shape = np.array(Image.open(image_path)).shape
+                image_shape = np.array(Image.open(image_path).convert("L")).shape
                 mask = np.zeros(image_shape, dtype=np.uint8)
             samples.append(
                 BusiSample(image_path=image_path, mask=mask, label=label, split=None)
