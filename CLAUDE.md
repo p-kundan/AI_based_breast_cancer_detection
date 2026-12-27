@@ -30,7 +30,7 @@ benign or malignant.
 ├── scripts/                    # CLI entry-point scripts (train, evaluate, predict)
 ├── tests/                      # unit tests
 ├── requirements.txt
-└── config/config.yaml
+
 ```
 
 Raw data, processed data, and model checkpoints are gitignored (see
@@ -98,7 +98,8 @@ Default canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `read
 
 Single-context layout: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
-# Code Documentation Standards
+## Code Documentation Standards
+
 1. Module-Level ASCII Flow Diagram:
 Every .py file inside src/ must begin with a module docstring containing a clear ASCII flow diagram that shows inputs (file paths, array/tensor shapes, dtypes), transformation steps, and outputs.python
 """
