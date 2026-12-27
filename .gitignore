@@ -61,3 +61,9 @@ htmlcov/
 # MLflow / experiment tracking
 mlruns/
 wandb/
+
+
+# skills
+.claude/
+.agents/.claude/
+CLAUDE.md
