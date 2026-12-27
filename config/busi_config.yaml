@@ -38,3 +38,12 @@ segmentation:
   learning_rate: 0.0001
   batch_size: 16
   checkpoint_dir: models/busi_segmentation
+
+fusion:
+  classes: [benign, malignant]   # used by Ticket 05 (fusion classifier); normal excluded per ADR-0002
+  hidden_dim: 64
+  checkpoint_metric: malignant_recall
+  epochs: 20
+  learning_rate: 0.0001
+  batch_size: 32
+  checkpoint_dir: models/busi_fusion
