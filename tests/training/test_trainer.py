@@ -81,3 +81,23 @@ def test_checkpoint_selection_picks_the_epoch_with_the_best_metric(tmp_path):
     assert history[0]["macro_f1"] == macro_f1_score(
         ["benign", "malignant"], ["benign", "benign"], CLASSES
     )
+
+
+def test_evaluate_runs_a_real_forward_pass_and_returns_label_strings(tmp_path):
+    model = _tiny_model()
+    _, val_loader = _tiny_loaders()
+    trainer = Trainer(
+        model=model,
+        optimizer=torch.optim.Adam(model.parameters(), lr=1e-3),
+        criterion=torch.nn.CrossEntropyLoss(),
+        classes=CLASSES,
+        checkpoint_metric_fn=_checkpoint_metric,
+        checkpoint_dir=tmp_path,
+        seed=42,
+    )
+
+    y_true, y_pred, y_probs = trainer.evaluate(val_loader)
+
+    assert y_true == ["benign", "malignant", "normal", "malignant"]
+    assert all(pred in CLASSES for pred in y_pred)
+    assert y_probs.shape == (4, len(CLASSES))

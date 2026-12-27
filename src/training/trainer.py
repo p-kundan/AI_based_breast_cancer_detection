@@ -135,6 +135,22 @@ class Trainer:
         )
         return y_true, y_pred, y_probs
 
+    def evaluate(self, loader):
+        """Run `self.model` over `loader` and return its predictions.
+
+        Public entry point for evaluating any split (val or test) outside
+        of `fit`, e.g. to build an `src.evaluation.metrics.
+        classification_report` on the held-out test split after training.
+
+        Args:
+            loader (torch.utils.data.DataLoader): Yields (images, labels).
+
+        Returns:
+            tuple[list[str], list[str], np.ndarray]: (y_true, y_pred,
+            y_probs), as `_default_evaluate` returns.
+        """
+        return self._default_evaluate(self.model, loader, self.device)
+
     def fit(self, train_loader, val_loader, epochs, evaluate_fn=None):
         """Run training, evaluating and checkpoint-selecting every epoch.
 
