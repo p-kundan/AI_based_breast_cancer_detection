@@ -14,6 +14,7 @@ def test_busi_config_declares_the_keys_later_tickets_depend_on():
     assert "backbone" in config["model"]
     assert "loss_weighting" in config["training"]
     assert "feature_classes" in config["radiomics"]
+    assert config["segmentation"]["lesion_classes"] == ["benign", "malignant"]
 
 
 def test_busi_config_does_not_overwrite_the_existing_global_config():

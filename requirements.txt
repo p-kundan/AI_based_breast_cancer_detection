@@ -7,8 +7,9 @@ matplotlib
 seaborn
 pydicom
 albumentations
-torch
-torchvision
+torch==2.9.1
+torchvision==0.24.1
+monai==1.6.2
 pyyaml
 tqdm
 pytest
