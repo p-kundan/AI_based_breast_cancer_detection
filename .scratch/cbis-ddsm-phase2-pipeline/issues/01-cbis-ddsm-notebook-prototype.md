@@ -78,3 +78,21 @@ found) specifically because that layout couldn't be confirmed from here
 title). All acceptance checkboxes above stay unchecked until a real run
 against the downloaded dataset confirms the resolution logic actually works
 and produces real metrics.
+
+Ran the code-review skill (Standards + Spec axes) against both commits.
+Fixed what it found: `CLASSES` now reads `config["model"]["classes"]`
+instead of being hardcoded (added that key to `config/config.yaml`,
+mirroring `busi_config.yaml`); `data.abnormality_types` now actually drives
+which CSVs get loaded instead of sitting unused; the path-resolution cell
+now really joins on identifying fields (parses patient_id/side/view/
+abnormality_id out of the CSV's own case-folder path component and
+requires them to agree with the row's own columns) instead of only
+extracting a UID substring from the path column the spec calls unreliable;
+the Patient-Level Split now uses `StratifiedGroupKFold` instead of a plain
+`GroupShuffleSplit`, matching the spec's "stratified" requirement; the
+weighted-loss `criterion` is now moved to `device` (Phase 1's own notebook
+does this; CBIS-DDSM's config targets `cuda`, so this was a likely
+first-run crash); `CbisSample` is now a `@dataclass` with a docstring,
+matching `BusiSample`'s style; and the over-long `GLOSSARY.md` entry was
+trimmed to two sentences per `GLOSSARY-FORMAT.md`. `pytest tests/` (94
+tests, untouched by this ticket) still passes.

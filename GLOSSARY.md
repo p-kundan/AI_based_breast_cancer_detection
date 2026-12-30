@@ -17,5 +17,5 @@ A train/val/test split performed on **Duplicate Clusters** rather than on raw im
 _Avoid_: Patient-level split, case-level split
 
 **Patient-Level Split**:
-A train/val/test split performed by assigning every image belonging to the same patient to a single split, using the dataset's own published patient identifier. Used for **CBIS-DDSM**, which (unlike BUSI) publishes a real per-case patient ID, so grouping by identity — not by detected pixel duplication — is possible. CBIS-DDSM's official mass/calc description CSVs already separate cases into train/test by patient; validation is carved out of the official training patients by a further stratified Patient-Level Split.
+A train/val/test split performed by assigning every image belonging to the same patient to a single split, using the dataset's own published patient identifier. Used for **CBIS-DDSM**, which (unlike BUSI) publishes a real per-case patient ID, so grouping by identity — not by detected pixel duplication — is possible.
 _Avoid_: Duplicate-Aware Split (reserved for datasets with no patient identifier, like BUSI)

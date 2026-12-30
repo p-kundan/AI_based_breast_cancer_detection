@@ -27,6 +27,7 @@ model:
                              # zero rewriting across datasets; a config-driven backbone is a possible future ticket.
   pretrained: true
   num_classes: 2            # benign vs malignant -- BENIGN_WITHOUT_CALLBACK folds into benign; CBIS-DDSM has no "normal" class
+  classes: [benign, malignant]   # used by the Phase 2 notebook, same role as busi_config.yaml's model.classes
   dropout: 0.3
 
 training:
