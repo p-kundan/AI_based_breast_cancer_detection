@@ -5,20 +5,28 @@ data:
   processed_dir: data/processed
   external_dir: data/external
   dataset_name: CBIS-DDSM   # e.g. CBIS-DDSM, MIAS, INbreast
+  dataset_id: awsaf49/cbis-ddsm-breast-cancer-image-dataset   # kagglehub fallback id (JPEG-converted copy, not raw TCIA DICOM)
+  abnormality_types: [mass, calcification]   # both combined into one benign/malignant task
   image_size: [224, 224]
-  val_split: 0.15
-  test_split: 0.15
+  val_split: 0.15   # carved from CBIS-DDSM's official train patients via a stratified Patient-Level Split (see GLOSSARY.md)
+  test_split: 0.15  # informational only for CBIS-DDSM: the actual test set is the official mass/calc test CSVs, not a chosen fraction
   num_workers: 4
 
 preprocessing:
   normalize: true
   clahe: true               # contrast-limited adaptive histogram equalization
-  target_format: png        # convert DICOM to png/npy for training
+  target_format: png        # convert DICOM to png/npy for training -- not yet exercised: the exploratory notebook
+                             # consumes the Kaggle dataset's pre-converted JPEGs directly; real DICOM decoding via
+                             # pydicom is deferred to modularization, if this gets promoted out of the notebook
 
 model:
-  architecture: resnet50    # resnet50, densenet121, efficientnet_b0, custom_cnn
+  architecture: resnet18    # corrected from the pre-BUSI placeholder (resnet50): src/models/classifier.py::
+                             # build_resnet18_classifier hardcodes ResNet18 and doesn't read this field at all
+                             # (same is true of busi_config.yaml's model.backbone key, which is documentation-only
+                             # too). Kept as resnet18 unchanged for Phase 2, to test that core model code needs
+                             # zero rewriting across datasets; a config-driven backbone is a possible future ticket.
   pretrained: true
-  num_classes: 2            # benign vs malignant
+  num_classes: 2            # benign vs malignant -- BENIGN_WITHOUT_CALLBACK folds into benign; CBIS-DDSM has no "normal" class
   dropout: 0.3
 
 training:
@@ -27,7 +35,10 @@ training:
   learning_rate: 0.0001
   optimizer: adam
   loss: cross_entropy
-  early_stopping_patience: 7
+  loss_weighting: inverse_class_frequency   # via src/training/class_weighting.py, same as BUSI
+  checkpoint_metric: malignant_recall       # floor (>= 0.5); macro-F1 picks the winner above it, see src/evaluation/metrics.py::recall_then_macro_f1
+  checkpoint_dir: models/cbis_ddsm_classifier
+  early_stopping_patience: 7   # unused: src/training/trainer.py::Trainer.fit has no early-stopping logic yet (same gap exists for BUSI)
   device: cuda               # cuda or cpu
 
 output:
